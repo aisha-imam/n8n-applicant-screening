@@ -1,0 +1,392 @@
+{
+  "name": "AI Applicant Screening Pipeline",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## AI Applicant Screening Pipeline\n**Built by Aisha Imam**\n\nCandidates apply through a hosted n8n form and upload a PDF CV. The CV text is extracted and scored by Gemini against the role's must-have and nice-to-have criteria (set in **Role Criteria**). Every result, with the reasons, goes to Google Sheets; strong candidates trigger an email to the hiring manager, and every candidate gets an acknowledgement.\n\n**Human stays in charge:** the AI recommends, it never rejects anyone automatically.",
+        "height": 280,
+        "width": 1700,
+        "color": "5"
+      },
+      "id": "68cb427e-f4f1-4abd-b0fa-939ba1869c59",
+      "name": "Note: Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -440
+      ]
+    },
+    {
+      "parameters": {
+        "formTitle": "Apply to ShineWorks Auto Care",
+        "formDescription": "Thanks for your interest! Fill in the form and upload your CV as a PDF. We reply to every applicant.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Full Name",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Email",
+              "fieldType": "email",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Role",
+              "fieldType": "dropdown",
+              "requiredField": true,
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Customer Experience Associate"
+                  },
+                  {
+                    "option": "Workshop Supervisor"
+                  }
+                ]
+              }
+            },
+            {
+              "fieldLabel": "Years of Relevant Experience",
+              "fieldType": "number",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "CV",
+              "fieldType": "file",
+              "requiredField": true,
+              "multipleFiles": false,
+              "acceptFileTypes": ".pdf"
+            },
+            {
+              "fieldLabel": "Anything else we should know?",
+              "fieldType": "textarea"
+            }
+          ]
+        },
+        "responseMode": "onReceived",
+        "options": {
+          "respondWithOptions": {
+            "values": {
+              "formSubmittedText": "Thank you! Your application has been received. Check your email for confirmation."
+            }
+          }
+        }
+      },
+      "id": "899a0bbf-ed73-4375-aa3f-d034616d56a0",
+      "name": "Application Form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "08c13ffc-9a0f-4257-b332-a1ee37f29af8"
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "binaryPropertyName": "CV",
+        "options": {}
+      },
+      "id": "22bc2b7b-9163-4135-b21d-5e51706c97c2",
+      "name": "Extract CV Text",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Hiring criteria per role. Edit freely - no other node needs changing.\nconst roles = {\n  'Customer Experience Associate': {\n    mustHave: [\n      'At least 1 year in a customer-facing role (retail, hospitality, call centre or similar)',\n      'Clear written English',\n      'Experience handling complaints or difficult customers',\n    ],\n    niceToHave: ['Automotive or service-business experience', 'CRM or booking software', 'Social media or review responses'],\n  },\n  'Workshop Supervisor': {\n    mustHave: [\n      'At least 3 years as a mechanic or auto technician',\n      'Experience supervising or training other staff',\n      'Diagnosis of common engine, brake and electrical faults',\n    ],\n    niceToHave: ['Trade certification', 'Job card or workshop software', 'Health and safety training'],\n  },\n};\nconst form = $('Application Form').first().json;\nconst role = roles[form['Role']];\nconst cvText = ($json.text || '').replace(/\\s+/g, ' ').slice(0, 15000);\nconst prompt = `You are a fair, careful recruiter screening a CV for the role \"${form['Role']}\".\nJudge ONLY job-relevant evidence in the CV. Ignore name, gender, age, nationality, religion, photos and any other personal characteristics.\n\nMust-have criteria:\\n${role.mustHave.map((c, i) => `${i + 1}. ${c}`).join('\\n')}\nNice-to-have:\\n${role.niceToHave.map((c, i) => `${i + 1}. ${c}`).join('\\n')}\n\nReturn ONLY valid JSON:\n{\"score\": 0-100, \"mustHavesMet\": [criteria met, quoting brief CV evidence], \"mustHavesMissing\": [criteria not evidenced],\n \"niceToHavesMet\": [..], \"summary\": \"2 sentences\", \"recommendation\": \"Shortlist\" | \"Maybe\" | \"Not a fit\",\n \"interviewQuestion\": \"one question to probe the biggest gap\"}\n\nCandidate-stated years of experience: ${form['Years of Relevant Experience']}\nCandidate note: ${form['Anything else we should know?'] || '-'}\nCV text: <<<${cvText || '(CV text could not be extracted)'}>>>`;\nreturn [{ json: { prompt, cvChars: cvText.length } }];"
+      },
+      "id": "6c49ae91-f9fe-42b3-8da0-0970b817a64d",
+      "name": "Role Criteria",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: {\n  geminiModel: 'gemini-2.5-flash',\n  hiringManagerEmail: 'REPLACE_HIRING_MANAGER@example.com',\n  shortlistScore: 70,\n} }];"
+      },
+      "id": "13481ee7-c782-45ab-a3f8-dfd365ed8e2d",
+      "name": "Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/{{ $('Config').first().json.geminiModel }}:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [{ text: $('Role Criteria').first().json.prompt }] }], generationConfig: { temperature: 0.1, responseMimeType: 'application/json' } }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "5b414632-c27a-4fbe-9e48-2e0aef4377c5",
+      "name": "Gemini: Score CV",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE",
+          "name": "Gemini API key (x-goog-api-key)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Validate the AI result. Bad or missing output goes to 'Needs human review' - never silently dropped.\nconst form = $('Application Form').first().json;\nconst cfg = $('Config').first().json;\nlet ai = null, note = '';\ntry {\n  ai = JSON.parse($json.candidates[0].content.parts[0].text.replace(/```json|```/g, '').trim());\n} catch (e) { note = 'AI response could not be read'; }\nif ($('Role Criteria').first().json.cvChars < 200) note = note || 'CV text very short - possibly a scanned image PDF';\n\nconst ok = ai && typeof ai.score === 'number';\nconst score = ok ? Math.max(0, Math.min(100, Math.round(ai.score))) : null;\nlet rec = ok ? ai.recommendation : 'Needs human review';\nif (note) rec = 'Needs human review';\nif (ok && !note && score >= cfg.shortlistScore && (ai.mustHavesMissing || []).length === 0) rec = 'Shortlist';\n\nconst list = a => (Array.isArray(a) && a.length ? a.join('; ') : '-');\nreturn [{ json: {\n  'Submitted': new Date().toISOString(),\n  'Name': form['Full Name'],\n  'Email': form['Email'],\n  'Role': form['Role'],\n  'Stated Experience (yrs)': form['Years of Relevant Experience'],\n  'Score': score,\n  'Recommendation': rec,\n  'Must-haves Met': ok ? list(ai.mustHavesMet) : '-',\n  'Must-haves Missing': ok ? list(ai.mustHavesMissing) : '-',\n  'Nice-to-haves': ok ? list(ai.niceToHavesMet) : '-',\n  'Summary': ok ? ai.summary : '-',\n  'Interview Question': ok ? ai.interviewQuestion : '-',\n  'Review Note': note,\n} }];"
+      },
+      "id": "27227588-3683-44fc-a4c6-10759dd52887",
+      "name": "Parse & Validate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_SPREADSHEET_ID",
+          "mode": "id",
+          "cachedResultName": "Applicant Tracker"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Applicants"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "37fa5317-7e2c-4705-bfdb-896f29ab9d4e",
+      "name": "Log to Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1100,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Parse & Validate').item.json.Email }}",
+        "subject": "=We received your application - {{ $('Parse & Validate').item.json.Role }}",
+        "emailType": "text",
+        "message": "=Hi {{ $('Parse & Validate').item.json.Name.split(' ')[0] }},\n\nThank you for applying for the {{ $('Parse & Validate').item.json.Role }} role at ShineWorks Auto Care. A member of our team reviews every application, and we will get back to you within 7 days.\n\nBest regards,\nShineWorks Hiring Team",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "8d31cc12-ea4f-4954-8fe7-119e0599c941",
+      "name": "Email Candidate",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1320,
+        160
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "d09c28fc-94a6-4ffc-a737-5b3b2f3a678e",
+              "leftValue": "={{ ['Shortlist', 'Needs human review'].includes($('Parse & Validate').item.json.Recommendation) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "0585979b-2e4c-4027-be21-dcc983645192",
+      "name": "Worth a Look?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        -60
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Config').first().json.hiringManagerEmail }}",
+        "subject": "={{ $('Parse & Validate').item.json.Recommendation }}: {{ $('Parse & Validate').item.json.Name }} for {{ $('Parse & Validate').item.json.Role }} ({{ $('Parse & Validate').item.json.Score ?? 'n/a' }}/100)",
+        "emailType": "text",
+        "message": "=Candidate: {{ $('Parse & Validate').item.json.Name }} ({{ $('Parse & Validate').item.json.Email }})\nRole: {{ $('Parse & Validate').item.json.Role }}\nScore: {{ $('Parse & Validate').item.json.Score ?? 'n/a' }}/100\nRecommendation: {{ $('Parse & Validate').item.json.Recommendation }}\n\nSummary: {{ $('Parse & Validate').item.json.Summary }}\n\nMust-haves met: {{ $('Parse & Validate').item.json['Must-haves Met'] }}\nMissing: {{ $('Parse & Validate').item.json['Must-haves Missing'] }}\n\nSuggested interview question: {{ $('Parse & Validate').item.json['Interview Question'] }}\n{{ $('Parse & Validate').item.json['Review Note'] ? '\\nNote: ' + $('Parse & Validate').item.json['Review Note'] : '' }}\n\nThe CV is attached to the form submission in n8n. Full log: Applicant Tracker sheet.",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "b630b210-2edc-4c23-85a0-47c42904f346",
+      "name": "Notify Hiring Manager",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1540,
+        -160
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Application Form": {
+      "main": [
+        [
+          {
+            "node": "Extract CV Text",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract CV Text": {
+      "main": [
+        [
+          {
+            "node": "Role Criteria",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Role Criteria": {
+      "main": [
+        [
+          {
+            "node": "Gemini: Score CV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini: Score CV": {
+      "main": [
+        [
+          {
+            "node": "Parse & Validate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse & Validate": {
+      "main": [
+        [
+          {
+            "node": "Log to Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log to Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Worth a Look?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Email Candidate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Worth a Look?": {
+      "main": [
+        [
+          {
+            "node": "Notify Hiring Manager",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
